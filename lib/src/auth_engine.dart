@@ -10,6 +10,10 @@ const kGuestDocRepairDelay = Duration(seconds: 30);
 /// stream before the engine looks again.
 const kGuestArrivalGrace = Duration(seconds: 2);
 
+/// How long an account may be without a document before the engine shows the
+/// retry screen.
+const kMissingProfileGrace = Duration(seconds: 15);
+
 /// How many rounds in a row may end without a session before the engine
 /// shows the retry screen instead of trying again.
 const kMaxEmptyGuestRounds = 3;
@@ -57,6 +61,7 @@ class AuthEngine {
 
   /// Anonymous rounds in a row that ended without a session.
   int _emptyGuestRounds = 0;
+  Timer? _missingProfileTimer;
   bool _disposed = false;
 
   AuthEngine({
@@ -125,13 +130,32 @@ class AuthEngine {
     //* mutual exclusion (generation counters checked after every await) with
     //* data.
     if (_status.session.uid != forUid) return;
-    if (profile == null) return; // Absent: keep waiting on the live stream.
+    if (profile == null) {
+      _awaitMissingProfile(forUid);
+      return;
+    }
 
     _publish(_status.copyWith(profile: profile, clearIssue: true));
   }
 
+  /// Absent: the live stream may still deliver it, but not forever. An
+  /// account whose document is gone settles as failed, with a way out.
+  void _awaitMissingProfile(String uid) {
+    _missingProfileTimer?.cancel();
+    if (_disposed || _status.session is! AccountSession) return;
+    _missingProfileTimer = Timer(kMissingProfileGrace, () {
+      if (_status.session.uid != uid || _status.profile != null || _status.issue != null) return;
+      //* A sign-up in flight writes the document itself.
+      if (_status.busyFlows > 0) return _awaitMissingProfile(uid);
+      _publish(_status.copyWith(issue: AuthIssue.undetermined));
+    });
+  }
+
   void _profileFailed(String forUid, Object error, {int attempt = 0}) {
     if (_status.session.uid != forUid) return;
+
+    //* The live stream delivered while this read was under way.
+    if (_status.profile != null) return;
 
     //* A guest's document is created by the backend and races first launch —
     //* a failed read must never put an error screen in front of someone who
@@ -370,6 +394,7 @@ class AuthEngine {
 
   Future<void> dispose() async {
     _disposed = true;
+    _missingProfileTimer?.cancel();
     await _sessionSub?.cancel();
     await _profileSub?.cancel();
     await _changes.close();

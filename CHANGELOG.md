@@ -2,6 +2,13 @@
 
 All notable changes to this package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [semantic versioning](https://semver.org/) (pre-1.0: a minor bump may break the API). Each version is a git tag (`vX.Y.Z`) with a GitHub release.
 
+## [Unreleased]
+### Fixed
+- Sign in with Apple works on the web: it always goes through Firebase's popup, as Google does. A guest there is not linked but replaced, also as with Google.
+- `invalid-verification-code` and `weak-password` map to their own `AuthError` instead of `unknown`.
+- An account without a document settles as failed after 15 seconds (`kMissingProfileGrace`) instead of loading forever; a document that still arrives opens the app.
+- A failed profile read no longer replaces a profile the live stream already delivered.
+
 ## [0.4.0] - 2026-11-27
 ### Fixed
 - A step that fails after a provider sign-in (a document read on a bad network) no longer deletes a returning account or a guest that was just linked. What is undone follows from the provider's answer, before any document is read: a new account is removed, a linked guest gets the provider taken off, a returning account is only signed out (`FirebaseAuthService.undoFor`).

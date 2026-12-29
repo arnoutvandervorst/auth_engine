@@ -370,7 +370,8 @@ class FirebaseAuthService<U> implements AuthService<User, U> {
   Future<U?> signInWithApple() => _signInAndPersist(
     step: AuthFailureStep.signupApple,
     providerId: 'apple.com',
-    signIn: () => _signInOrUpgradeAnonymousWithProvider(
+    signIn: () => signInOrUpgradeWithProvider(
+      _firebaseAuth,
       AppleAuthProvider()
         ..addScope('email')
         ..addScope('name'),
@@ -432,8 +433,17 @@ class FirebaseAuthService<U> implements AuthService<User, U> {
   //* Provider-flow variant of the guest upgrade (Apple uses signInWithProvider,
   //* which owns the interactive flow, so linking must go through
   //* linkWithProvider). Same login fallback semantics as the credential variant.
-  Future<UserCredential> _signInOrUpgradeAnonymousWithProvider(AuthProvider provider) async {
-    final currentUser = _firebaseAuth.currentUser;
+  //* Static with its auth and platform passed in, so a test can run the web path.
+  @visibleForTesting
+  static Future<UserCredential> signInOrUpgradeWithProvider(
+    FirebaseAuth firebaseAuth,
+    AuthProvider provider, {
+    bool web = kIsWeb,
+  }) async {
+    //* linkWithProvider and signInWithProvider are native only; the web has
+    //* Firebase's popup, as with Google.
+    if (web) return await firebaseAuth.signInWithPopup(provider);
+    final currentUser = firebaseAuth.currentUser;
     if (currentUser != null && currentUser.isAnonymous) {
       try {
         return await currentUser.linkWithProvider(provider);
@@ -443,16 +453,14 @@ class FirebaseAuthService<U> implements AuthService<User, U> {
         }
         final existingCredential = e.credential;
         if (existingCredential != null) {
-          return await _firebaseAuth.signInWithCredential(existingCredential);
+          return await firebaseAuth.signInWithCredential(existingCredential);
         }
         //* No reusable credential returned — rerun the provider flow as a
         //* plain sign-in (one extra provider prompt, rare path).
-        //* signInWithProvider is native only; the web uses Firebase's popup.
-    if (kIsWeb) return await _firebaseAuth.signInWithPopup(provider);
-    return await _firebaseAuth.signInWithProvider(provider);
+        return await firebaseAuth.signInWithProvider(provider);
       }
     }
-    return await _firebaseAuth.signInWithProvider(provider);
+    return await firebaseAuth.signInWithProvider(provider);
   }
 
   /// Upgrades the anonymous [anonUser] to an email/password account by linking
